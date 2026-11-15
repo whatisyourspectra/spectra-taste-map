@@ -13,6 +13,9 @@ function MapViewDialog({ snapshot, onClose }) {
     const [mode, setMode] = useState('template');
     const [result, setResult] = useState(null);
     const [failure, setFailure] = useState(false);
+    const [exporting, setExporting] = useState(null);
+    const [feedback, setFeedback] = useState(null);
+    const exportLock = useRef(false);
     const ready = result?.mode === mode && result?.capture === capture;
     const dimensions = mode === 'template' ? mapTemplateLayout(snapshot.outputWidth, snapshot.outputHeight)
         : { width: snapshot.outputWidth, height: snapshot.outputHeight };
@@ -37,10 +40,30 @@ function MapViewDialog({ snapshot, onClose }) {
         generate.then(image => {
             if (disposed) return;
             url = URL.createObjectURL(image.blob);
-            setResult({ ...image, url, mode, capture });
+            const file = new File([image.blob], 'my-spectra-view.png', { type: 'image/png' });
+            setResult({ ...image, url, file, mode, capture });
         }).catch(() => { if (!disposed) setFailure(true); });
         return () => { disposed = true; if (url) URL.revokeObjectURL(url); };
     }, [capture, mode, snapshot.lang]);
+    let canShare = false;
+    try { canShare = Boolean(ready && navigator.share && navigator.canShare?.({ files: [result.file] })); } catch { /* Download stays available. */ }
+    const canCopy = Boolean(ready && window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem);
+    const exportImage = async action => {
+        if (!ready || exportLock.current) return;
+        exportLock.current = true;
+        setExporting(action); setFeedback(null);
+        try {
+            // The prepared File/Blob keeps the native API call in this click's activation.
+            if (action === 'share') await navigator.share({ files: [result.file] });
+            else await navigator.clipboard.write([new ClipboardItem({ 'image/png': result.blob })]);
+            setFeedback({ message: action === 'share'
+                ? (en ? 'Image handed to your share sheet.' : '이미지를 기기의 공유 창으로 전달했어요.')
+                : (en ? 'Image copied. Paste it into your app.' : '이미지를 복사했어요. 원하는 앱에 붙여넣어 보세요.') });
+        } catch (error) {
+            if (error.name === 'AbortError') setFeedback({ message: en ? 'Sharing cancelled.' : '공유를 취소했어요.' });
+            else setFeedback({ error: true, message: en ? 'Could not export the image. You can still save the PNG.' : '이미지를 내보내지 못했어요. PNG 저장을 이용해 주세요.' });
+        } finally { exportLock.current = false; setExporting(null); }
+    };
     const close = () => dialog.current.close();
     return <dialog ref={dialog} className="spectra-share-dialog map-view-export-dialog" aria-labelledby={`${id}-title`} onClose={onClose}
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
@@ -49,12 +72,12 @@ function MapViewDialog({ snapshot, onClose }) {
             const rect = event.currentTarget.getBoundingClientRect();
             if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
         }}>
-        <header className="spectra-share-heading"><div><h2 id={`${id}-title`}>{en ? 'Save current map' : '현재 지도 저장'}</h2></div><button type="button" autoFocus onClick={close} aria-label={en ? 'Close PNG export' : 'PNG 저장 창 닫기'}>×</button></header>
-        <p className="spectra-share-description">{en ? 'Keep your current view. Add a simple SPECTRA frame or save just the map.' : '현재 구도는 그대로, 간결한 템플릿을 더하거나 지도만 저장하세요.'}<br /><span>{ready ? `${result.width} × ${result.height}` : `${dimensions.width} × ${dimensions.height}`} px · PNG</span></p>
+        <header className="spectra-share-heading"><div><h2 id={`${id}-title`}>{en ? 'Share & export current map' : '현재 지도 공유·내보내기'}</h2></div><button type="button" autoFocus onClick={close} aria-label={en ? 'Close map export' : '지도 내보내기 닫기'}>×</button></header>
+        <p className="spectra-share-description">{en ? 'Keep your current view. Overlay the SPECTRA template, then share or save the image.' : '현재 구도 위에 SPECTRA 템플릿을 얹어, 이미지로 공유하거나 저장하세요.'}<br /><span>{ready ? `${result.width} × ${result.height}` : `${dimensions.width} × ${dimensions.height}`} px · PNG</span></p>
         <div className="spectra-share-styles" role="group" aria-label={en ? 'Image layout' : '이미지 구성'}>
-            {[["template", en ? 'SPECTRA frame' : '기본 템플릿'], ["map", en ? 'Map only' : '지도만']].map(([key, label]) => <button key={key} type="button" aria-pressed={mode === key} disabled={!capture} onClick={() => {
+            {[["template", en ? 'SPECTRA overlay' : '기본 템플릿'], ["map", en ? 'Map only' : '지도만']].map(([key, label]) => <button key={key} type="button" aria-pressed={mode === key} disabled={!capture || Boolean(exporting)} onClick={() => {
                 if (key === mode) return;
-                setResult(null); setFailure(false); setMode(key);
+                setResult(null); setFailure(false); setFeedback(null); setMode(key);
             }}>{label}</button>)}
         </div>
         <div className="spectra-share-body"><div className="spectra-share-preview" aria-busy={!ready && !failure}>
@@ -64,8 +87,18 @@ function MapViewDialog({ snapshot, onClose }) {
                     : <><span className="spectra-share-spinner" aria-hidden="true" /><p>{en ? 'Capturing the current view…' : '현재 지도를 이미지로 담고 있어요…'}</p></>}</div>}
         </div></div>
         <footer className="spectra-share-footer">
-            {ready ? <a className="spectra-share-primary" href={result.url} download="my-spectra-view.png">{en ? 'Save PNG' : 'PNG 저장'}</a>
+            {ready ? <div className="spectra-share-actions">
+                {(canShare || canCopy) && <button type="button" className="spectra-share-primary" disabled={Boolean(exporting)} onClick={() => exportImage(canShare ? 'share' : 'copy')}>
+                    {exporting ? (en ? 'Opening…' : '내보내는 중…') : canShare ? (en ? 'Share image' : '이미지 공유하기') : (en ? 'Copy image' : '이미지 복사')}
+                </button>}
+                <a className={canShare || canCopy ? 'spectra-share-secondary' : 'spectra-share-primary'} href={result.url} download={result.file.name}>{en ? 'Save PNG' : 'PNG 저장'}</a>
+            </div>
                 : <button type="button" className="spectra-share-primary" disabled={!failure} onClick={() => { setResult(null); setCapture(null); setFailure(false); setAttempt(value => value + 1); }}>{failure ? (en ? 'Try again' : '다시 시도') : (en ? 'Preparing image…' : '이미지 준비 중…')}</button>}
+            {ready && feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+            {ready && !feedback && <p>{canShare
+                ? (en ? 'Choose a destination in your device’s share sheet.' : '기기의 공유 창에서 보낼 앱이나 대상을 선택하세요.')
+                : canCopy ? (en ? 'Copy the image to paste it into another app, or save the PNG.' : '이미지를 복사해 다른 앱에 붙여넣거나, PNG로 저장하세요.')
+                    : (en ? 'Image sharing is unavailable in this browser. Save the PNG to share it.' : '이 브라우저에서는 PNG로 저장한 뒤 공유할 수 있어요.')}</p>}
         </footer>
     </dialog>;
 }
@@ -74,7 +107,7 @@ export default function MapViewExport({ getCaptureTarget, lang = 'ko', className
     const [snapshot, setSnapshot] = useState(null);
     const [error, setError] = useState(false);
     const en = lang === 'en';
-    const label = en ? 'Save current map as PNG' : '현재 지도 PNG 저장';
+    const label = en ? 'Share or export current map' : '현재 지도 공유·내보내기';
     const open = () => {
         try {
             const element = getCaptureTarget();
@@ -84,8 +117,8 @@ export default function MapViewExport({ getCaptureTarget, lang = 'ko', className
     };
     return <>
         <button type="button" className={className} title={label} aria-label={label} aria-haspopup="dialog" disabled={disabled} onClick={open}>
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5" /></svg>
-            {showLabel && (en ? 'Save PNG' : 'PNG 저장')}
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 12v9h14v-9" /></svg>
+            {showLabel && (en ? 'Share / export' : '공유·내보내기')}
         </button>
         {error && <span className="map-view-export-error" role="alert">{en ? 'Open the map to save its view.' : '지도를 연 뒤 다시 저장해 주세요.'}</span>}
         {snapshot && createPortal(<MapViewDialog snapshot={snapshot} onClose={() => setSnapshot(null)} />, document.body)}

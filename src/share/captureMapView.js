@@ -59,6 +59,29 @@ export function mapViewSize(root) {
     return { width, height, outputWidth: Math.round(width * ratio), outputHeight: Math.round(height * ratio) };
 }
 
+// An SVG image starts CSS entrance animations again when rasterized. Freeze
+// the clone, not the live map, and keep edges at their finished visibility.
+function staticMapSvg(svg, root) {
+    const document = new DOMParser().parseFromString(decodeURIComponent(svg.slice(svg.indexOf(',') + 1)), 'image/svg+xml');
+    if (document.querySelector('parsererror')) throw new Error('Map rendering failed');
+    for (const node of document.querySelectorAll('[style]')) {
+        node.style.setProperty('animation', 'none', 'important');
+        node.style.setProperty('transition', 'none', 'important');
+    }
+    const originalEdges = root.querySelectorAll('.tm-constellation-lines line');
+    document.querySelectorAll('.tm-constellation-lines line').forEach((line, index) => {
+        const source = originalEdges[index];
+        if (!source) throw new Error('Constellation edge unavailable');
+        const style = getComputedStyle(source);
+        line.style.setProperty('stroke', style.stroke, 'important');
+        line.style.setProperty('stroke-width', style.strokeWidth, 'important');
+        line.style.setProperty('opacity', style.getPropertyValue('--tm-constellation-opacity').trim() || style.opacity, 'important');
+        line.style.setProperty('stroke-dasharray', 'none', 'important');
+        line.style.setProperty('stroke-dashoffset', '0', 'important');
+    });
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(document.documentElement))}`;
+}
+
 // Capture only the rendered map. Camera, zoom, filter, visible labels, CSS
 // transforms, constellation edges and the existing heatmap are preserved.
 export async function createMapViewPng(root, { signal } = {}) {
@@ -89,7 +112,7 @@ export async function createMapViewPng(root, { signal } = {}) {
     const image = new Image();
     await new Promise((resolve, reject) => {
         image.onload = resolve; image.onerror = () => reject(new Error('Map rendering failed'));
-        image.src = svg;
+        image.src = staticMapSvg(svg, root);
     });
     checkAbort(signal);
     const canvas = document.createElement('canvas');
