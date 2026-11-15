@@ -2352,6 +2352,7 @@
 .tm-bubble-layer {
     position: absolute;
     inset: 0;
+    transform-origin: 0 0;
     touch-action: none;
     cursor: grab;
     z-index: 2;
@@ -4127,6 +4128,24 @@
 .tm-header-main.is-collapsed .tm-pill { --spectra-logo-width: 110px; }
 .tm-header-main.is-collapsed .tm-demo-badge { display: none; }
 .tm-header-main.is-collapsed .tm-header-toggle svg { transform: rotate(180deg); }
+.tm-header-main.is-demo-header.is-collapsed { padding: 6px 12px; max-width: min(340px, calc(100vw - 180px)); }
+.tm-demo-about-link {
+    --spectra-logo-width: 110px;
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 38px;
+    color: #d7c4f6;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    border-radius: 8px;
+}
+.tm-demo-about-link > svg { width: 17px; height: 17px; flex-shrink: 0; }
+.tm-demo-about-link > svg path { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tm-demo-about-link:hover { color: #f2eaff; }
+.tm-demo-about-link:focus-visible { outline: 2px solid #b6a8e6; outline-offset: 5px; }
 @media (prefers-reduced-motion: reduce) {
     .tm-header-toggle svg { transition: none; }
 }

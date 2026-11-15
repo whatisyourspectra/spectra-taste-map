@@ -27,6 +27,8 @@ import './ConstellationVoyager.css';
 import './ConstellationClusterPopup.css';
 import '../components/DemoDiscoveryCue.css';
 import MapViewExport from '../share/MapViewExport.jsx';
+import TasteMapBubble from './TasteMapBubble.jsx';
+import { selectSpacedItems, getViewportTransform, needsViewportCommit } from '../taste/mapViewport.js';
 
 const FeatureBar = ({ label, value }) => (
     <div className="tm-feat-row">
@@ -1636,7 +1638,7 @@ export default function TasteMapPage() {
     const [camera, setCamera] = useState({ x: 0, y: 0 });
     const [bubbleZoom, setBubbleZoom] = useState(0.6);
     const [hoveredBubbleId, setHoveredBubbleId] = useState(null);
-    const [mapHeaderCollapsed, setMapHeaderCollapsed] = useState(false);
+    const [mapHeaderCollapsed, setMapHeaderCollapsed] = useState(isDemoUniverse);
     const minimizeMapHeader = useCallback(() => setMapHeaderCollapsed(true), []);
     const [nowPlayingTrackId, setNowPlayingTrackId] = useState(null);
     const [bubblePlaybackTrack, setBubblePlaybackTrack] = useState(null);
@@ -1728,6 +1730,10 @@ export default function TasteMapPage() {
     const cameraRafRef = useRef(0);
     const queuedZoomCameraRef = useRef(null);
     const zoomCameraRafRef = useRef(0);
+    const zoomSettleTimerRef = useRef(0);
+    const zoomPreviewActiveRef = useRef(false);
+    const zoomSettlingRef = useRef(false);
+    const renderedViewportRef = useRef({ zoom: bubbleZoom, camera, committedAt: 0 });
     const cameraAnimationRafRef = useRef(0);
     const kmeansWorkerRef = useRef(null);
     const bubbleLayoutWorkerRef = useRef(null);
@@ -1810,6 +1816,7 @@ export default function TasteMapPage() {
     }, []);
 
     useEffect(() => () => {
+        window.clearTimeout(zoomSettleTimerRef.current);
         if (expandHighlightTimerRef.current) {
             window.clearTimeout(expandHighlightTimerRef.current);
         }
@@ -2694,10 +2701,67 @@ export default function TasteMapPage() {
         };
     }, [bubbleFieldSize.w, bubbleFieldSize.h, bubbleWorldScale]);
 
+    // Like dragging, wheel zoom previews one layer rather than rebuilding every
+    // song per frame. Reproject periodically and before overscan is exhausted.
+    const commitQueuedZoom = useCallback(() => {
+        const viewport = queuedZoomCameraRef.current;
+        queuedZoomCameraRef.current = null;
+        if (!viewport) return;
+        bubbleZoomRef.current = viewport.zoom;
+        cameraRef.current = viewport.camera;
+        setBubbleZoom(viewport.zoom);
+        setCamera(viewport.camera);
+    }, []);
+
+    const paintZoomPreview = useCallback((viewport) => {
+        const layer = bubbleLayerRef.current;
+        if (!layer || !viewport) return;
+        const base = renderedViewportRef.current;
+        const { x, y, scale } = getViewportTransform(base, viewport);
+        layer.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+        bubbleFieldRef.current?.classList.add('camera-moving');
+    }, []);
+
+    useLayoutEffect(() => {
+        renderedViewportRef.current = { zoom: bubbleZoom, camera, committedAt: performance.now() };
+        if (!zoomPreviewActiveRef.current) return;
+        const pending = queuedZoomCameraRef.current;
+        if (pending) paintZoomPreview(pending);
+        else {
+            bubbleLayerRef.current?.style.removeProperty('transform');
+            if (zoomSettlingRef.current) {
+                zoomPreviewActiveRef.current = false;
+                zoomSettlingRef.current = false;
+                bubbleFieldRef.current?.classList.remove('camera-moving');
+            }
+        }
+    }, [bubbleZoom, camera, paintZoomPreview]);
+
+    useEffect(() => {
+        const layer = bubbleLayerRef.current;
+        const field = bubbleFieldRef.current;
+        layer?.style.removeProperty('transform');
+        field?.classList.remove('camera-moving');
+        return () => {
+            window.clearTimeout(zoomSettleTimerRef.current);
+            zoomPreviewActiveRef.current = false;
+            zoomSettlingRef.current = false;
+            queuedZoomCameraRef.current = null;
+            bubbleZoomRef.current = renderedViewportRef.current.zoom;
+            cameraRef.current = renderedViewportRef.current.camera;
+            if (zoomCameraRafRef.current) window.cancelAnimationFrame(zoomCameraRafRef.current);
+            zoomCameraRafRef.current = 0;
+            layer?.style.removeProperty('transform');
+            field?.classList.remove('camera-moving');
+        };
+    }, [viewMode, activeMapView]);
+
     const scheduleZoomCameraUpdate = useCallback((nextZoom, nextCamera) => {
         if (!nextCamera) return;
         const nextViewport = { zoom: nextZoom, camera: nextCamera };
         queuedZoomCameraRef.current = nextViewport;
+        zoomPreviewActiveRef.current = true;
+        zoomSettlingRef.current = false;
         bubbleZoomRef.current = nextZoom;
         cameraRef.current = nextCamera;
 
@@ -2706,30 +2770,44 @@ export default function TasteMapPage() {
             cameraRafRef.current = 0;
         }
         queuedCameraRef.current = null;
+        window.clearTimeout(zoomSettleTimerRef.current);
+        zoomSettleTimerRef.current = window.setTimeout(() => {
+            if (queuedZoomCameraRef.current) {
+                zoomSettlingRef.current = true;
+                commitQueuedZoom(); // The layout effect removes the preview after projection.
+            } else {
+                zoomPreviewActiveRef.current = false;
+                zoomSettlingRef.current = false;
+                bubbleLayerRef.current?.style.removeProperty('transform');
+                bubbleFieldRef.current?.classList.remove('camera-moving');
+            }
+        }, 100);
         if (zoomCameraRafRef.current) return;
 
         zoomCameraRafRef.current = window.requestAnimationFrame(() => {
             zoomCameraRafRef.current = 0;
             const finalViewport = queuedZoomCameraRef.current;
-            queuedZoomCameraRef.current = null;
             if (!finalViewport) return;
-            bubbleZoomRef.current = finalViewport.zoom;
-            cameraRef.current = finalViewport.camera;
-            setBubbleZoom(finalViewport.zoom);
-            setCamera(finalViewport.camera);
+            paintZoomPreview(finalViewport);
+            if (needsViewportCommit(renderedViewportRef.current, finalViewport, bubbleFieldSize,
+                performance.now() - renderedViewportRef.current.committedAt)) commitQueuedZoom();
         });
-    }, []);
+    }, [commitQueuedZoom, paintZoomPreview, bubbleFieldSize]);
 
     const cancelCameraAnimation = useCallback(() => {
         if (cameraAnimationRafRef.current) {
             window.cancelAnimationFrame(cameraAnimationRafRef.current);
             cameraAnimationRafRef.current = 0;
         }
-        bubbleFieldRef.current?.classList.remove('camera-moving');
+        if (!zoomPreviewActiveRef.current) bubbleFieldRef.current?.classList.remove('camera-moving');
     }, []);
 
     const animateCameraTo = useCallback((targetCamera, targetZoom, duration = 560) => {
         if (!targetCamera) return;
+        window.clearTimeout(zoomSettleTimerRef.current);
+        zoomPreviewActiveRef.current = false;
+        zoomSettlingRef.current = false;
+        bubbleLayerRef.current?.style.removeProperty('transform');
         cancelCameraAnimation();
         if (cameraRafRef.current) {
             window.cancelAnimationFrame(cameraRafRef.current);
@@ -3038,6 +3116,10 @@ export default function TasteMapPage() {
     }, [camera.x, camera.y, clearPanVisual]);
 
     const handleBubblePanStart = useCallback((e) => {
+        window.clearTimeout(zoomSettleTimerRef.current);
+        commitQueuedZoom();
+        zoomPreviewActiveRef.current = false;
+        zoomSettlingRef.current = false;
         cancelCameraAnimation();
         clearPanVisual();
         bubbleFieldRef.current?.classList.add('camera-moving');
@@ -3070,7 +3152,7 @@ export default function TasteMapPage() {
             nextCamera: activeCamera,
             lastMoveAt: panRef.current.lastMoveAt || 0,
         };
-    }, [cancelCameraAnimation, clearPanVisual]);
+    }, [cancelCameraAnimation, clearPanVisual, commitQueuedZoom]);
 
     const handleBubblePanMove = useCallback((e) => {
         if (e.pointerType === 'touch' && pinchRef.current.pointers.has(e.pointerId)) {
@@ -3209,6 +3291,8 @@ export default function TasteMapPage() {
         const MIN_LABEL_ZOOM = 1.12;
         const maxLabels = bubbleZoom < 1.35 ? 8 : bubbleZoom < 1.8 ? 15 : bubbleZoom < 2.3 ? 24 : 36;
 
+        // At overview zoom no labels can appear; avoid sorting the whole library.
+        if (bubbleZoom < MIN_LABEL_ZOOM) return items.map(item => ({ ...item, showLabel: false }));
         const labelCandidates = items.filter((item) => (
             item.xPx >= -180
             && item.xPx <= bubbleFieldSize.w + 180
@@ -3274,7 +3358,6 @@ export default function TasteMapPage() {
         if (compactMap && activeMapView !== 'constellation' && !shareMode) {
             const selectedId = selectedTrackCard?.track?.id;
             const spacing = bubbleZoom < 0.65 ? 62 : bubbleZoom < 1.1 ? 54 : 46;
-            const occupied = [];
             const ranked = [...visible].sort((a, b) => {
                 const priority = item => (item.node.track.id === selectedId ? 100000 : 0)
                     + (item.node.track.id === spectraExpandTrackId ? 90000 : 0)
@@ -3282,12 +3365,8 @@ export default function TasteMapPage() {
                     + (item.active ? 1000 : 0) + item.sizePx + hash01(item.node.track.id);
                 return priority(b) - priority(a);
             });
-            return ranked.filter(item => {
-                const pinned = item.node.track.id === selectedId || item.node.track.id === spectraExpandTrackId || savedFromRecIds[item.node.track.id];
-                if (!pinned && occupied.some(other => Math.hypot(item.xPx - other.xPx, item.yPx - other.yPx) < spacing)) return false;
-                occupied.push(item);
-                return true;
-            });
+            return selectSpacedItems(ranked, spacing, item => item.node.track.id === selectedId
+                || item.node.track.id === spectraExpandTrackId || savedFromRecIds[item.node.track.id]);
         }
         const maxMounted = bubbleZoom < 0.5 ? 800 : bubbleZoom < 0.85 ? 1200 : 1600;
         if (visible.length <= maxMounted) return visible;
@@ -5157,8 +5236,14 @@ export default function TasteMapPage() {
             </div>
             {/* Header */}
             <header className="tm-header">
-                <div className={`tm-header-main${mapHeaderCollapsed ? ' is-collapsed' : ''}`}>
+                <div className={`tm-header-main${mapHeaderCollapsed ? ' is-collapsed' : ''}${isDemoUniverse ? ' is-demo-header' : ''}`}>
                     <div className="tm-header-nav-row">
+                        {isDemoUniverse ? <Link className="tm-demo-about-link" to={`/?lang=${lang}`}
+                            onClick={() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' })}>
+                            <SpectraLogo decorative />
+                            <span>{lang === 'en' ? 'About SPECTRA' : '설명 보러가기'}</span>
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+                        </Link> : <>
                         <span
                             className="tm-pill"
                             onClick={handleGoHome}
@@ -5169,10 +5254,8 @@ export default function TasteMapPage() {
                         >
                             <SpectraLogo />
                         </span>
-                        {isDemoUniverse && (
-                            <span className="tm-demo-badge" title={translate("체험용 데모 은하입니다")}>DEMO FIELD</span>
-                        )}
-                        {mapHeaderCollapsed && <span className="tm-header-summary">{isDemoUniverse ? 'DEMO · ' : ''}{tracks.length.toLocaleString()}{lang === 'en' ? ' songs' : '곡'}</span>}
+                        {mapHeaderCollapsed && <span className="tm-header-summary">{tracks.length.toLocaleString()}{lang === 'en' ? ' songs' : '곡'}</span>}
+                        </>}
                         <button
                             type="button"
                             className="tm-header-toggle"
@@ -6051,92 +6134,21 @@ export default function TasteMapPage() {
                                             const absorbing = absorbingTrackIds.has(node.track.id);
                                             const spectraBlur = isSpectraExpandMode && node.track.id !== spectraExpandTrackId && !justAdded;
                                             const spectraAnchor = isSpectraExpandMode && node.track.id === spectraExpandTrackId;
-                                            const motionGroup = String(node.track.artists || node.track.id).trim().toLowerCase();
-                                            const groupDuration = pickInRange(hash01(`${motionGroup}:current-duration`), 18, 28);
-                                            const floatDuration = pickInRange(hash01(`${node.track.id}:live-duration`), 7, 12);
                                             const isVoyageStar = voyageState.active && voyageTrackIdSet.has(node.track.id);
                                             const isVoyageActive = voyageState.active && node.track.id === voyageState.trackId;
                                             const isVoyageDimmed = voyageState.active && !isVoyageStar;
-                                            return (
-                                                <div
-                                                    key={node.track.id}
-                                                    data-bubble-id={node.track.id}
-                                                    className={`tm-bubble-item${isConstellationView ? ' tm-constellation-item' : ''}${constellationCoverZoomed ? ' is-cover-zoom' : ''}${active ? '' : ' muted'}${showLabel || justAdded ? ' show-label' : ''}${justAdded && !absorbing ? ' is-new-addition' : ''}${absorbing ? ' is-absorbing' : ''}${hovered ? ' hovered' : ''}${detailSelected ? ' detail-selected' : ''}${picked ? ' picked' : ''}${nowPlaying ? ' now-playing' : ''}${clusterFocused ? ' cluster-focus' : ''}${clusterExpandPulsing ? ' cluster-expand-pulse' : ''}${spectraBlur ? ' spectra-blur' : ''}${spectraAnchor ? ' spectra-anchor' : ''}${isVoyageStar ? ' tm-voyage-star' : ''}${isVoyageActive ? ' is-voyage-active-star' : ''}${isVoyageDimmed ? ' is-voyage-dimmed' : ''}`}
-                                                    onPointerDown={(isConstellationView || shareMode) ? undefined : (event) => handleBubbleDragStart(event, node.track.id)}
-                                                    onPointerMove={(isConstellationView || shareMode) ? undefined : handleBubbleDragMove}
-                                                    onPointerUp={(isConstellationView || shareMode) ? undefined : handleBubbleDragEnd}
-                                                    onPointerCancel={(isConstellationView || shareMode) ? undefined : handleBubbleDragEnd}
-                                                    style={{
-                                                        '--tm-bubble-size': compactMap && !isConstellationView ? `${Math.max(40, Math.min(66, node.size * getBubbleVisualScale(bubbleZoom, false, !isDemoUniverse)))}px` : node.style['--tm-bubble-size'],
-                                                        '--tm-bubble-color': node.style['--tm-bubble-color'],
-                                                        '--tm-float-duration': node.style['--tm-float-duration'],
-                                                        '--tm-drift-x': node.style['--tm-drift-x'],
-                                                        '--tm-drift-y': node.style['--tm-drift-y'],
-                                                        '--tm-float-delay': node.style['--tm-float-delay'],
-                                                        ...(isDemoUniverse && !isConstellationView ? {
-                                                            '--tm-demo-current-duration': `${groupDuration}s`,
-                                                            '--tm-demo-current-delay': `${-hash01(`${motionGroup}:current-phase`) * groupDuration}s`,
-                                                            '--tm-demo-current-x': `${pickInRange(hash01(`${motionGroup}:current-x`), 6, 11)}px`,
-                                                            '--tm-demo-current-y': `${pickInRange(hash01(`${motionGroup}:current-y`), -10, -5)}px`,
-                                                            '--tm-demo-live-duration': `${floatDuration}s`,
-                                                            '--tm-demo-live-delay': `${-hash01(`${node.track.id}:live-phase`) * floatDuration}s`,
-                                                            '--tm-demo-live-x': `${pickInRange(hash01(`${node.track.id}:live-x`), 6, 13)}px`,
-                                                            '--tm-demo-live-y': `${pickInRange(hash01(`${node.track.id}:live-y`), 5, 11)}px`,
-                                                        } : {}),
-                                                        '--tm-constellation-point-size': `${Math.round(Math.max(7, Math.min(13, 5 + node.size * 0.07)))}px`,
-                                                        left: `${xPercent}%`,
-                                                        top: `${yPercent}%`,
-                                                    }}
-                                                >
-                                                    <div className="tm-bubble-float">
-                                                        <button
-                                                            type="button"
-                                                            className={`tm-bubble${isConstellationView ? ' tm-constellation-point' : ''}`}
-                                                            onClick={(e) => {
-                                                                if (!shareMode) {
-                                                                    e.stopPropagation();
-                                                                    handleBubbleClick(node.track);
-                                                                }
-                                                            }}
-                                                            style={isConstellationView ? {
-                                                                backgroundColor: node.style['--tm-bubble-color'],
-                                                            } : {
-                                                                borderColor: node.style.borderColor,
-                                                                backgroundImage: node.style.backgroundImage,
-                                                            }}
-                                                            title={`${node.track.name} — ${node.track.artists}`}
-                                                        >
-                                                            {!isConstellationView && <div className="tm-bubble-overlay" />}
-                                                            {isConstellationView && node.track.coverUrl && (
-                                                                <span
-                                                                    className="tm-constellation-cover"
-                                                                    style={{ backgroundImage: node.style.backgroundImage }}
-                                                                    aria-hidden
-                                                                />
-                                                            )}
-                                                        </button>
-                                                        {shareMode && (
-                                                            <button
-                                                                className={`tm-bubble-share-select${picked ? ' on' : ''}`}
-                                                                onPointerDown={(e) => e.stopPropagation()}
-                                                                onPointerUp={(e) => e.stopPropagation()}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    toggleShareTrack(node.track);
-                                                                }}
-                                                                title={picked ? translate("선택에서 제거") : translate("선택에 추가")}
-                                                                aria-label={picked ? translate("선택에서 제거") : translate("선택에 추가")}
-                                                            >
-                                                                {picked ? '✓' : '+'}
-                                                            </button>
-                                                        )}
-                                                        <div className="tm-bubble-label">
-                                                            <div className="tm-bubble-name">{node.track.name}</div>
-                                                            <div className="tm-bubble-artist">{node.track.artists}</div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            );
+                                            return <TasteMapBubble key={node.track.id} node={node}
+                                                xPercent={xPercent} yPercent={yPercent}
+                                                bubbleSize={compactMap && !isConstellationView ? `${Math.max(40, Math.min(66, node.size * getBubbleVisualScale(bubbleZoom, false, !isDemoUniverse)))}px` : undefined}
+                                                active={active} showLabel={showLabel} clusterFocused={clusterFocused}
+                                                clusterExpandPulsing={clusterExpandPulsing} hovered={hovered} picked={picked}
+                                                nowPlaying={nowPlaying} detailSelected={detailSelected} justAdded={justAdded}
+                                                absorbing={absorbing} spectraBlur={spectraBlur} spectraAnchor={spectraAnchor}
+                                                isConstellationView={isConstellationView} constellationCoverZoomed={constellationCoverZoomed}
+                                                isDemoUniverse={isDemoUniverse} shareMode={shareMode} lang={lang}
+                                                isVoyageStar={isVoyageStar} isVoyageActive={isVoyageActive} isVoyageDimmed={isVoyageDimmed}
+                                                onDragStart={handleBubbleDragStart} onDragMove={handleBubbleDragMove}
+                                                onDragEnd={handleBubbleDragEnd} onTrackClick={handleBubbleClick} onShareToggle={toggleShareTrack} />;
                                         })}
                                         {exploreRenderItems.map((rec) => (
                                             rec.inView ? (

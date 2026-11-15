@@ -22,6 +22,7 @@ import SpectraLogo from './components/SpectraLogo';
 import { isDemoTaste } from './taste/tasteStorage';
 import './styles/mobileDesign.css';
 import DemoMapInvite from './components/DemoMapInvite';
+import ExhibitionGuide from './components/ExhibitionGuide.jsx';
 
 function AppInner({ onRestorePersonalMap }) {
   const { hasTaste, tracks, stats, cloudSyncing, importTracks, status, progress, error, reset } = useTasteData();
@@ -125,6 +126,7 @@ function ResponsiveTasteMapRoute() {
   const showingMap = !['today', 'discover'].includes(params.get('tab'));
   return <>{isMobile || mobileDestination ? <MobileMusicMap /> : <TasteMapPage />}{!isMobile && !mobileDestination && <MapOnboarding />}
     {showingMap && isDemoTaste({ tracks, stats }) && <DemoMapInvite key={mapId} startGuideOnDismiss={!isMobile && !mobileDestination} />}
+    {showingMap && isDemoTaste({ tracks, stats }) && <ExhibitionGuide key={`exhibition-${mapId}`} />}
   </>;
 }
 
