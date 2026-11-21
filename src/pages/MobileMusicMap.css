@@ -65,6 +65,10 @@ body:has(.mobile-taste-map) > #root .help-center-trigger { display: none; }
 .mtm-intro h1 > span { margin-left: 8px; color: #b5c6df; font-size: 15px; font-weight: 400; letter-spacing: -.02em; }
 .mtm-intro > p { color: var(--mtm-secondary); font-size: 13px; line-height: 1.65; margin-top: 6px; word-break: keep-all; }
 .mtm-intro .public-map-eyebrow { color: #9e9fc5; font-size: 10px; letter-spacing: .13em; margin-bottom: 4px; }
+.mobile-taste-map.is-demo-map .mtm-save-state.is-demo { cursor: default; color: #c9b9eb; }
+.mobile-taste-map.is-demo-map .mtm-intro h1 { font-size: clamp(20px, 5.8vw, 25px); word-break: keep-all; overflow-wrap: anywhere; }
+.mobile-taste-map.is-demo-map .mtm-intro h1 > span { display: inline-block; white-space: nowrap; }
+.mobile-taste-map.is-demo-map .mtm-intro > p { display: block; }
 .mtm-genres { display: flex; gap: 6px; width: 100%; padding: 12px 18px 14px; overflow-x: auto; flex-shrink: 0; scrollbar-width: none; }
 .mtm-genres::-webkit-scrollbar { display: none; }
 .mtm-genres > button { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 9px 14px; border: 1px solid var(--mtm-border); border-radius: 24px; background: #101827; color: var(--mtm-secondary); font-size: 13px; white-space: nowrap; }
@@ -186,6 +190,13 @@ body:has(.mobile-taste-map) .taste-save-status { display: none; }
     .mobile-taste-map[data-compact-viewport=true]:has(input:focus, textarea:focus) { --mtm-nav-clearance: 12px; }
     .mobile-taste-map[data-compact-viewport=true]:has(input:focus, textarea:focus) .mtm-bottom-nav { display: none; }
 }
+@media (max-width: 360px) {
+    .mobile-taste-map.is-demo-map .mtm-intro-heading { gap: 8px; }
+    .mobile-taste-map.is-demo-map .mtm-intro h1 > span { margin-left: 4px; font-size: 12px; }
+}
+@media (max-height: 700px) {
+    .mobile-taste-map.is-demo-map .mtm-intro > p { display: block; margin-top: 3px; font-size: 11px; line-height: 1.5; }
+}
 @media (min-width: 600px) and (max-height: 500px) {
     .mobile-taste-map .mtm-intro, .mobile-taste-map .mtm-genres, .mobile-taste-map .mtm-map-shortcuts { display: none; }
     .mobile-taste-map .public-map-stage { height: 100%; bottom: auto; }
@@ -264,3 +275,48 @@ body:has(.mobile-taste-map) .taste-save-status { display: none; }
 @keyframes mtm-confirm { from { opacity: .3; transform: scale(.65); } to { opacity: 1; transform: scale(1); } }
 @keyframes mtm-loading-breathe { from { opacity: .45; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mobile-taste-map *, .mobile-taste-map *::before, .mobile-taste-map *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } .mobile-taste-map button:enabled:active, .mobile-taste-map a:active { transform: none; } }
+
+/* A compact player lives above the navigation, independent of map selection. */
+.mobile-taste-map.has-dj-playback { --mtm-nav-clearance: calc(var(--mobile-nav-height) + var(--mtm-nav-inset) + 112px); }
+.mobile-taste-map.is-demo-map.has-dj-playback { --mtm-nav-clearance: calc(var(--mobile-nav-height) + var(--mtm-nav-inset) + 168px); }
+.mobile-taste-map .public-map-track-actions > .mtm-dj-listen { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 10px 8px; border: 0; border-radius: 14px; font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+.mtm-dj-dock { position: absolute; z-index: 19; left: 14px; right: 14px; bottom: calc(var(--mobile-nav-height) + var(--mtm-nav-inset) + 9px); border: 1px solid #b4b6e63d; border-radius: 18px; background: #172136f5; box-shadow: 0 8px 25px #02060d55, inset 0 1px #ffffff08; }
+.mtm-dj-dock .tm2-local-player { position: static; display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; gap: 0 5px; width: 100%; max-width: none; min-width: 0; min-height: 0; margin: 0; padding: 8px 9px 7px 12px; border: 0; border-radius: inherit; background: none; box-shadow: none; color: #e3e9f7; transform: none; }
+.mtm-dj-dock .tm2-local-player > header { grid-column: 3; grid-row: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; cursor: default; }
+.mtm-dj-dock .tm2-local-player > header::before,
+.mtm-dj-dock .tm2-local-player > header > div { display: none; }
+.mtm-dj-dock .tm2-local-player > header > button { display: grid; place-items: center; width: 32px; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: #99acc8; font: inherit; font-size: 24px; cursor: pointer; }
+.mtm-dj-dock .tm2-youtube-now { grid-column: 1; grid-row: 1; display: block; min-width: 0; margin: 0; padding: 2px 0; align-self: center; border: 0; }
+.mtm-dj-dock .tm2-youtube-now > div { min-width: 0; }
+.mtm-dj-dock .tm2-youtube-now strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #e6eaf7; font-size: 13px; font-weight: 600; line-height: 1.5; }
+.mtm-dj-dock .tm2-youtube-now small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #9eafc9; font-size: 11px; line-height: 1.5; }
+.mtm-dj-dock .tm2-youtube-now > div > span,
+.mtm-dj-dock .tm2-youtube-state { display: none; }
+.mtm-dj-dock .tm2-youtube-transport { display: contents; }
+.mtm-dj-dock .tm2-youtube-controls { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 0; padding: 0; margin: 0; }
+.mtm-dj-dock .tm2-youtube-controls > button { display: grid; place-items: center; width: 36px; min-height: 44px; padding: 0; border: 0; border-radius: 12px; color: #d5dff0; background: none; font: inherit; font-size: 11px; cursor: pointer; }
+.mtm-dj-dock .tm2-youtube-controls > button.primary { width: 44px; height: 44px; color: #182139; background: #c9c3ed; font-size: 17px; }
+.mtm-dj-dock .tm2-youtube-controls > button:disabled { opacity: .35; cursor: default; }
+.mtm-dj-dock .tm2-youtube-controls > span { display: none; }
+.mtm-dj-dock .tm2-youtube-progress { grid-column: 1 / -1; grid-row: 2; display: block; width: 100%; min-width: 0; padding: 0; margin: 1px 0 0; }
+.mtm-dj-dock .tm2-youtube-progress > input { display: block; appearance: none; -webkit-appearance: none; width: 100%; height: 22px; margin: 0; padding: 9px 0; border: 0; background: transparent; accent-color: #c9b9ee; cursor: pointer; }
+.mtm-dj-dock .tm2-youtube-progress > input::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: linear-gradient(to right, #c9b9ee var(--tm2-youtube-progress, 0%), #b4c0db2e var(--tm2-youtube-progress, 0%)); }
+.mtm-dj-dock .tm2-youtube-progress > input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 10px; height: 10px; margin-top: -3.5px; border: 0; border-radius: 50%; background: #e0d5f8; }
+.mtm-dj-dock .tm2-youtube-progress > input::-moz-range-track { height: 3px; border-radius: 3px; background: #b4c0db2e; }
+.mtm-dj-dock .tm2-youtube-progress > input::-moz-range-progress { height: 3px; border-radius: 3px; background: #c9b9ee; }
+.mtm-dj-dock .tm2-youtube-progress > input::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: #e0d5f8; }
+.mtm-dj-dock .tm2-youtube-progress > span,
+.mtm-dj-dock .local-audio-artwork,
+.mtm-dj-dock .local-audio-element,
+.mtm-dj-dock .tm2-local-player > footer { display: none; }
+.mtm-dj-dock .local-audio-stage { grid-column: 1 / -1; grid-row: 3; position: static; display: block; min-height: 0; height: auto; aspect-ratio: auto; margin: 0; padding: 0; background: none; }
+.mtm-dj-dock .tm2-youtube-overlay.error { position: static; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 5px 0; background: none; color: #e7bdbe; }
+.mtm-dj-dock .tm2-youtube-overlay.error > span { display: none; }
+.mtm-dj-dock .tm2-youtube-overlay.error > strong { font-size: 11px; font-weight: 500; }
+.mtm-dj-dock .tm2-youtube-overlay.error > button { min-height: 34px; padding: 5px 10px; border: 1px solid #e7bdbe44; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 11px; }
+.mtm-dj-dock .tm2-youtube-start-hint { grid-column: 1 / -1; grid-row: 4; margin: 0 0 3px; color: #b6bfd7; font-size: 11px; line-height: 1.6; }
+@supports (backdrop-filter: blur(16px)) { .mtm-dj-dock { background: #172136e8; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); } }
+@media (max-width: 599px) {
+    .mobile-taste-map.is-library-open[data-compact-viewport=true] .mtm-dj-dock,
+    .mobile-taste-map[data-compact-viewport=true]:has(input:focus, textarea:focus) .mtm-dj-dock { display: none; }
+}

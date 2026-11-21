@@ -7,6 +7,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import './LaunchLandingPage.css';
 import LaunchTasteMapHero from './LaunchTasteMapHero';
 import { DEMO_UNIVERSES, getCombinedDemoTracks } from '../taste/demoUniverses';
+import { DJ_DEMO_UNIVERSE, getDjDemoTracks } from '../taste/djDemoUniverse.js';
 import { parseTrackList, parseTrackListDetailed, readTrackFile } from '../utils/parseTrackList';
 import { MAX_IMPORT_TRACKS } from '../context/TasteDataContext';
 import LandingHeaderActions from '../components/LandingHeaderActions';
@@ -33,7 +34,7 @@ export default function LaunchLandingPage({
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  useLocale();
+  const { lang: lang } = useLocale();
   const sound = useLandingSound();
   const landingRef = useRef(null);
   // Router history keys survive a reload, including keys assigned on the map.
@@ -113,6 +114,7 @@ export default function LaunchLandingPage({
   const [rawText, setRawText] = useState('');
   const [fileName, setFileName] = useState('');
   const [parseInfo, setParseInfo] = useState(null);
+  const [developerPreviewId, setDeveloperPreviewId] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef(null);
   const dragDepthRef = useRef(0);
@@ -122,6 +124,8 @@ export default function LaunchLandingPage({
   // Screen is only blocked during initial import / preview calculation.
   // Once the preview is ready, status switches to 'enriching' and user enters the 3D map.
   const busy = isSubmitting || importStatus === 'importing';
+  const developerPreviewTracks = DJ_DEMO_UNIVERSE.tracks.filter(track => track.coverUrl).slice(0, 4);
+  const developerPreviewTrack = developerPreviewTracks.find(track => track.id === developerPreviewId) || developerPreviewTracks[0];
   const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
   // React to status transition as soon as preview is published
@@ -200,10 +204,16 @@ export default function LaunchLandingPage({
 
   const handleSelectDemo = useCallback(async (universe) => {
     if (busy || !universe) return;
+    if (universe.id === DJ_DEMO_UNIVERSE.id && !DJ_DEMO_UNIVERSE.tracks.length) return;
     setIsSubmitting(true);
     try {
-      const enriched = getCombinedDemoTracks();
-      const res = await onImportTracks(enriched, { preEnriched: true, demoUniverse: universe.id });
+      const isDjDemo = universe.id === DJ_DEMO_UNIVERSE.id;
+      const enriched = isDjDemo ? getDjDemoTracks() : getCombinedDemoTracks();
+      const res = await onImportTracks(enriched, {
+        preEnriched: true,
+        demoUniverse: universe.id,
+        ...(isDjDemo ? { featuresSource: 'local-genres' } : {}),
+      });
       if (res?.ok !== false) {
         navigate('/taste-map');
       }
@@ -225,6 +235,11 @@ export default function LaunchLandingPage({
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
       });
     }
+  };
+
+  const openOwnMusicImport = () => {
+    scrollToSection('import');
+    landingRef.current?.querySelector('#import h2')?.focus({ preventScroll: true });
   };
 
   const openPersonalMap = () => {
@@ -297,6 +312,51 @@ export default function LaunchLandingPage({
             <p className="llp-section-sub"> {translate("아래는 예시 곡으로 만든 취향 지도입니다. 내 음악을 가져오면 나만의 지도가 만들어져요.")} </p>
           </div>
 
+          {DJ_DEMO_UNIVERSE.tracks.length > 0 && (
+            <article className="llp-demo-card llp-dj-entry" style={{ '--demo-color': DJ_DEMO_UNIVERSE.color }} aria-labelledby="llp-dj-title">
+              <div className="llp-dj-visual" role="group" aria-label={lang === 'en' ? 'Preview developer picks' : '개발자 추천 곡 미리보기'}>
+                <div className="llp-dj-record" aria-hidden="true"><span>SPECTRA<br />PICKS</span><i /></div>
+                <div className="llp-dj-covers">
+                  {developerPreviewTracks.map(track => (
+                    <button key={track.id} type="button" aria-label={translate('{0} 보기', [track.name])} aria-pressed={developerPreviewTrack?.id === track.id} onClick={() => setDeveloperPreviewId(track.id)}>
+                      <img src={track.coverUrl} alt="" loading="lazy" />
+                    </button>
+                  ))}
+                </div>
+                {developerPreviewTrack && <div className="llp-dj-preview" aria-live="polite"><strong>{developerPreviewTrack.name}</strong><span>{developerPreviewTrack.artists}</span></div>}
+              </div>
+              <div className="llp-dj-copy">
+                <div className="llp-demo-header">
+                  <span className="llp-demo-badge">DEVELOPER PICKS</span>
+                  <span className="llp-dj-playable"><i aria-hidden="true" />{lang === 'en' ? 'FULL TRACKS' : '전곡 재생'}</span>
+                </div>
+                <h3 id="llp-dj-title" className="llp-demo-title">{lang === 'en' ? 'Developer Picks Map' : '개발자 추천 맵'}</h3>
+                <p className="llp-demo-desc">{lang === 'en'
+                  ? 'A selection of house, disco and drum & bass, picked by the developer. Listen and follow the connections between songs.'
+                  : '개발자가 고른 하우스·디스코·드럼앤베이스. 음악을 들으며 곡 사이의 연결을 따라가 보세요.'}</p>
+                <div className="llp-dj-meta">
+                  <strong>{DJ_DEMO_UNIVERSE.tracks.length.toLocaleString()}{lang === 'en' ? ' songs' : '곡'}</strong>
+                  <div className="llp-artist-chips">{DJ_DEMO_UNIVERSE.featuredArtists.slice(0, 4).map(artist => <span key={artist} className="llp-artist-chip">{artist}</span>)}</div>
+                </div>
+                <p className="llp-demo-preview-hint">{lang === 'en' ? 'Select an album to preview a song. Try the map to start listening.' : '앨범을 눌러 곡을 살펴보고, 체험하기로 지도를 열어보세요.'}</p>
+              </div>
+              <div className="llp-demo-actions llp-dj-actions">
+                <button
+                  type="button"
+                  className="llp-demo-launch-btn"
+                  data-testid="dj-demo-launch"
+                  aria-label={`${translate(DEMO_CTA)} · ${lang === 'en' ? 'Developer Picks Map' : '개발자 추천 맵'}`}
+                  onClick={() => handleSelectDemo(DJ_DEMO_UNIVERSE)}
+                  disabled={busy}
+                >
+                  <span>{translate(DEMO_CTA)}</span>
+                  <span className="llp-launch-arrow" aria-hidden="true">→</span>
+                </button>
+                <button type="button" className="llp-demo-own" onClick={openOwnMusicImport} disabled={busy}>{translate('나의 음악으로 만들기')}<span aria-hidden="true">→</span></button>
+              </div>
+            </article>
+          )}
+
           <div className="llp-demo-grid">
             {DEMO_UNIVERSES.map((universe, group) => (
               <article key={universe.id} className="llp-demo-card" style={{ '--demo-color': universe.color }}>
@@ -307,6 +367,7 @@ export default function LaunchLandingPage({
                   </div>
 
                   <LaunchDemoPortal group={group} />
+                  <p className="llp-demo-preview-hint">{lang === 'en' ? 'Select an album to preview a song.' : '앨범을 눌러 곡을 미리 살펴보세요.'}</p>
                   <SingleLineTitle className="llp-demo-title">{universe.name}</SingleLineTitle>
                   <p className="llp-demo-desc">{translate(universe.summary)}</p>
 
@@ -319,15 +380,18 @@ export default function LaunchLandingPage({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="llp-demo-launch-btn"
-                    onClick={() => handleSelectDemo(universe)}
-                    disabled={busy}
-                  >
-                    <span>{translate(DEMO_CTA)}</span>
-                    <span className="llp-launch-arrow">→</span>
-                  </button>
+                  <div className="llp-demo-actions">
+                    <button
+                      type="button"
+                      className="llp-demo-launch-btn"
+                      onClick={() => handleSelectDemo(universe)}
+                      disabled={busy}
+                    >
+                      <span>{translate(DEMO_CTA)}</span>
+                      <span className="llp-launch-arrow" aria-hidden="true">→</span>
+                    </button>
+                    <button type="button" className="llp-demo-own" onClick={openOwnMusicImport} disabled={busy}>{translate('나의 음악으로 만들기')}<span aria-hidden="true">→</span></button>
+                  </div>
                 </div>
               </article>
             ))}

@@ -46,3 +46,11 @@ output/review/map-performance/*.json
 *.njsproj
 *.sln
 *.sw?
+
+# Private source paths and import diagnostics for the local DJ library.
+/output/demo-media/
+
+# Private recordings, extracted artwork and the local catalog never enter Git.
+/.local/dj-demo/
+/public/demo-audio/
+/public/dj-demo-covers/

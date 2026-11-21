@@ -232,7 +232,8 @@ export function getDemoUniverseIndex(track) {
 // Update only known demo previews; personal imports are never expanded. Keep
 // the map ID, selected entry theme, saved constellations, and discovered songs.
 export function refreshDemoCatalog(data) {
-  if (!data?.tracks?.length || data.stats?.demoCatalogVersion === DEMO_CATALOG_VERSION
+  if (!data?.tracks?.length || data.stats?.demoUniverse === 'dj-library'
+    || data.stats?.demoCatalogVersion === DEMO_CATALOG_VERSION
     || !data.tracks.some(track => getDemoUniverseIndex(track) >= 0)) return data;
   const catalog = getCombinedDemoTracks();
   const ids = new Set(catalog.map(track => track.id));

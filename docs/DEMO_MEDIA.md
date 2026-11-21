@@ -2,7 +2,64 @@
 
 The 240-song demo uses 147 locally bundled album covers in `public/demo-covers/`.
 Artwork display does not call the Apple search API. `sources.json` records the
-album sources. Songs are played through the existing visible YouTube IFrame player.
+album sources. These original themes retain the existing visible YouTube IFrame
+player. On the opted-in local development server only, an exact artist/title match
+may use the laptop's recording instead.
+
+## Separate DJ demo field
+
+The landing page also offers **Developer Picks Map (개발자 추천 맵)**, a separate field built from the
+user's private MP3 library. This entry is **local development only**, enabled on
+this laptop by `SPECTRA_LOCAL_DJ=1` in the ignored `.env.local`. It requires a
+complete local catalog and its recordings, and binds the server to `127.0.0.1`.
+It does not replace or rename any of the original 240 songs.
+DJ stars carry the actual recording's artist, title and full duration. The shared
+player chooses the bundled MP3 before initializing YouTube, so a DJ-only session
+does not need a YouTube key, provider search, or an internet audio source.
+
+Prepare the full-length files and catalog:
+
+```sh
+npm run demo:dj -- --source "$HOME/Desktop/DJ"
+```
+
+FFmpeg must be installed or supplied with `--ffmpeg /path/to/ffmpeg`. The importer
+also checks the existing project media environment. It deduplicates recordings,
+reads embedded metadata, converts every included file to real 128 kbps stereo MP3,
+and extracts available album art. This conversion also handles source files whose
+`.mp3` extension actually contains another codec. It never edits the originals.
+WAV recordings are outside this import's scope.
+
+The generated catalog lives in `.local/dj-demo/catalog.js`, with recordings and
+extracted covers in `.local/dj-demo/audio/`. That entire directory is ignored by
+Git and stays outside `public/`. The tracked `src/taste/djAudioCatalog.js` is an
+empty catalog. Do not add private files to Git or copy them into `public/`.
+
+The Vite plugin substitutes the private catalog only on the opted-in development
+server. It serves recordings with seek/range support only to loopback requests
+with a local Host; external origins and LAN clients are refused. A fresh checkout
+without private files has no developer-picks entry. Production builds and previews
+always use the empty catalog, even if the opt-in setting is present. They contain
+no DJ recordings, extracted covers or private track catalog. Old DJ map caches
+cannot reopen the local map on public builds. The other three demos remain usable.
+
+Private source paths and import diagnostics stay in the ignored
+`output/demo-media/` folder. Source SVG illustrations in `src/taste/djDemoCovers/`
+fill missing artwork on the local server without an Apple lookup.
+
+The DJ entry starts a listening queue. Browser autoplay restrictions can still
+require one press of the player's play button. Subsequent songs reuse the same
+audio element, support seeking and pause, and wrap to the start of the DJ queue.
+Unavailable recordings are skipped once per queue run; an entirely unavailable
+queue stops rather than retrying endlessly. DJ constellation voyages also repeat
+their queue. Closing or pausing the player stops the audio.
+
+Genre labels come from file metadata and explicit collection tags. The demo's
+feature values are illustrative map coordinates derived from those labels, not
+Spotify measurements or an acoustic analysis of the MP3. Original tracks with no
+matching DJ recording continue to use YouTube; unrelated audio is never substituted.
+
+The sections below concern preparation of the original YouTube demo catalog.
 
 The server checks `src/server/data/demoYouTubeMatches.js` before using YouTube
 search. This prepared catalog survives a server restart and is shared by visitors

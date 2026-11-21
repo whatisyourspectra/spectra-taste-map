@@ -6,6 +6,8 @@ import React, {
     useState,
 } from 'react';
 import { YOUTUBE_MATCH_TTL_MS, youtubeMatchExpiry } from '../audio/youtubeCachePolicy.js';
+import { getLocalDemoAudio } from '../audio/localDemoAudio.js';
+import LocalAudioPlayer from '../audio/LocalAudioPlayer.jsx';
 
 const API_BASE = import.meta?.env?.VITE_API_BASE || '';
 const VIDEO_CACHE_PREFIX = 'spectra.youtube-video.v1.';
@@ -138,7 +140,7 @@ const PLAYER_COPY = {
     },
 };
 
-const MetroYouTubePlayer = forwardRef(function MetroYouTubePlayer({
+const YouTubePlayer = forwardRef(function YouTubePlayer({
     track,
     nextTrack,
     trainName,
@@ -674,6 +676,13 @@ const MetroYouTubePlayer = forwardRef(function MetroYouTubePlayer({
             /> : null}
         </aside>
     );
+});
+
+const MetroYouTubePlayer = forwardRef(function MetroYouTubePlayer(props, ref) {
+    const source = getLocalDemoAudio(props.track);
+    return source
+        ? <LocalAudioPlayer {...props} ref={ref} source={source} />
+        : <YouTubePlayer {...props} ref={ref} />;
 });
 
 export default MetroYouTubePlayer;

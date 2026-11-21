@@ -576,6 +576,8 @@ export default {
   "소리를 지도로": "From sound to shape",
   "내 취향을 탐색하기 전에": "Before you explore your taste",
   "나의 음악으로 만들기": "Make it yours",
+  "데모 지도에서 곡 찾기": "Find a song in the demo map",
+  "데모 음악 지도. 드래그로 이동하고 두 손가락으로 확대할 수 있어요.": "Demo music map. Drag to move and pinch to zoom.",
   "지도는 이 브라우저에 저장되고, 로그인하면 계정에도 저장돼요.": "Your map is saved in this browser and to your account when you sign in.",
   "좋아하는 곡 몇 개로도 시작할 수 있어요. 곡 목록을 붙여넣거나 가지고 있는 파일을 올려보세요.": "Start with just a few favorite songs. Paste a track list or upload a file you already have.",
   "음악 가져오기 방식": "Import method",

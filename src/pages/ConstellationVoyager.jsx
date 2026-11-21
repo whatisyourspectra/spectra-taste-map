@@ -3,6 +3,7 @@ import MetroYouTubePlayer from './MetroYouTubePlayer';
 import ConstellationCanvas from './ConstellationCanvas';
 import ConstellationExplorer, { TrackCover } from './ConstellationExplorer';
 import { voyageTrackKey } from '../taste/voyageExpansion';
+import { getNextPlaybackTrack, playbackComponentKey } from '../audio/localDemoAudio.js';
 import './ConstellationVoyager.css';
 
 function VoyageIcon({ name }) {
@@ -17,7 +18,7 @@ function VoyageIcon({ name }) {
 export default function ConstellationVoyagerHUD({
     cluster, nodes, edges, onPlayTrack, onAddTrack, onUndoAdd, discoveryContext,
     tracks, currentTrack, sequence, isPlaying, onTogglePlay, onNextStar, onPrevStar,
-    onFinish, onPlaybackChange, onClose, lang = 'ko',
+    onFinish, onPlaybackChange, onClose, lang = 'ko', loopPlayback = false,
 }) {
     const en = lang === 'en';
     const dialogRef = useRef(null);
@@ -33,12 +34,15 @@ export default function ConstellationVoyagerHUD({
     const [showVideoPip, setShowVideoPip] = useState(false);
     const [addition, setAddition] = useState(null);
     const [focusRequest, setFocusRequest] = useState(null);
+    const failedTrackIdsRef = useRef(new Set());
+    const localPlayerRef = useRef(null);
     const selectedTrack = tracks.find((track) => track.id === selectedId) || tracks[0];
     const explorationSeed = tracks.find((track) => track.id === explorationSeedId) || selectedTrack;
     const currentIndex = Math.max(0, sequence.indexOf(currentTrack?.id));
-    const hasPrevious = currentIndex > 0;
-    const hasNext = currentIndex < sequence.length - 1;
-    const nextTrack = tracks.find((track) => track.id === sequence[currentIndex + 1]) || null;
+    const hasPrevious = currentIndex > 0 || (loopPlayback && sequence.length > 1);
+    const hasNext = currentIndex < sequence.length - 1 || (loopPlayback && sequence.length > 1);
+    const nextTrack = tracks.find((track) => track.id === sequence[currentIndex + 1])
+        || (loopPlayback ? tracks.find(track => track.id === sequence[0]) : null) || null;
     const constellationName = useMemo(() => {
         const name = cluster?.label?.name?.replaceAll('성좌', '별자리');
         return name ? (en || name.endsWith('별자리') ? name : `${name} 별자리`) : (en ? 'My constellation' : '나의 별자리');
@@ -189,10 +193,25 @@ export default function ConstellationVoyagerHUD({
         </footer>
 
         {currentTrack && <div className={`cv-youtube-pip${showVideoPip ? ' is-visible' : ' is-hidden'}`} aria-hidden={!showVideoPip} inert={!showVideoPip}>
-            <MetroYouTubePlayer key={currentTrack.id} track={currentTrack} nextTrack={nextTrack} trainName={`${currentTrack.artists} - ${currentTrack.name}`} color={cluster?.color || '#7dd3fc'} lang={lang} embedded autoplayRequested={isPlaying} playbackIntent={isPlaying} queuePosition={currentIndex + 1} queueLength={sequence.length}
-                onPlaybackState={(state) => { if (state === 'error') setPlaybackIssue(currentTrack.id); else if (state === 'playing') setPlaybackIssue(null); onPlaybackChange?.(state); }}
-                onUnavailable={() => { setPlaybackIssue(currentTrack.id); onFinish?.(); }}
-                onEnded={() => (hasNext ? onNextStar?.() : onFinish?.())} onNext={hasNext ? onNextStar : undefined} onPrevious={hasPrevious ? onPrevStar : undefined} onClose={() => setShowVideoPip(false)} />
+            <MetroYouTubePlayer ref={localPlayerRef} key={playbackComponentKey(currentTrack)} track={currentTrack} nextTrack={nextTrack} trainName={`${currentTrack.artists} - ${currentTrack.name}`} color={cluster?.color || '#7dd3fc'} lang={lang} embedded autoplayRequested={isPlaying} playbackIntent={isPlaying} queuePosition={currentIndex + 1} queueLength={sequence.length}
+                onPlaybackState={(state) => { if (state === 'error') setPlaybackIssue(currentTrack.id); else if (state === 'playing') { setPlaybackIssue(null); failedTrackIdsRef.current.delete(currentTrack.id); } onPlaybackChange?.(state); }}
+                onUnavailable={() => {
+                    setPlaybackIssue(currentTrack.id);
+                    if (loopPlayback) {
+                        failedTrackIdsRef.current.add(currentTrack.id);
+                        const queue = sequence.map(id => tracks.find(track => track.id === id)).filter(Boolean);
+                        const next = getNextPlaybackTrack(queue, currentTrack.id, 1, { loop: true, failedIds: failedTrackIdsRef.current });
+                        if (next) { onPlayTrack(next); return; }
+                    }
+                    onFinish?.();
+                }}
+                onEnded={() => {
+                    if (loopPlayback && sequence.length === 1) {
+                        localPlayerRef.current?.seekTo(0);
+                        localPlayerRef.current?.play();
+                    } else if (hasNext) onNextStar?.();
+                    else onFinish?.();
+                }} onNext={hasNext ? onNextStar : undefined} onPrevious={hasPrevious ? onPrevStar : undefined} onClose={() => setShowVideoPip(false)} />
         </div>}
     </div>;
 }

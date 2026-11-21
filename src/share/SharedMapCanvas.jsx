@@ -8,6 +8,12 @@ const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export default function SharedMapCanvas({ tracks, selected, focusRequest, view, onViewChange, onSelect, onSearch, scope = 'shared', showGroups = false }) {
+    const libraryScope = scope === 'personal' || scope === 'demo';
+    const searchLabel = scope === 'demo' ? translate('데모 지도에서 곡 찾기')
+        : scope === 'personal' ? translate('내 음악에서 곡 찾기') : translate('공유 지도에서 곡 찾기');
+    const canvasLabel = scope === 'demo' ? translate('데모 음악 지도. 드래그로 이동하고 두 손가락으로 확대할 수 있어요.')
+        : scope === 'personal' ? translate('내 음악 지도. 드래그로 이동하고 두 손가락으로 확대할 수 있어요.')
+            : translate('친구가 공유한 음악 지도. 드래그로 이동하고 두 손가락으로 확대할 수 있어요.');
     const canvasRef = useRef(null);
     const cameraRef = useRef(initialCamera);
     const gesture = useRef({ pointers: new Map(), start: null, moved: false });
@@ -138,9 +144,9 @@ export default function SharedMapCanvas({ tracks, selected, focusRequest, view, 
                 <button type="button" aria-pressed={view === 'constellation'} onClick={() => onViewChange('constellation')}><span aria-hidden="true">✦</span> {translate("별자리")}</button>
                 <button type="button" aria-pressed={view === 'bubbles'} onClick={() => onViewChange('bubbles')}><span aria-hidden="true">◉</span> {translate("앨범 버블")}</button>
             </div>
-            <button type="button" className="public-map-find" onClick={onSearch} aria-label={scope === 'personal' ? translate("내 음악에서 곡 찾기") : translate("공유 지도에서 곡 찾기")}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg></button>
+            <button type="button" className="public-map-find" onClick={onSearch} aria-label={searchLabel}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg></button>
         </div>
-        <svg ref={canvasRef} className="public-map-canvas" viewBox={`0 0 ${size.width} ${size.height}`} role="group" aria-label={scope === 'personal' ? translate("내 음악 지도. 드래그로 이동하고 두 손가락으로 확대할 수 있어요.") : translate("친구가 공유한 음악 지도. 드래그로 이동하고 두 손가락으로 확대할 수 있어요.")} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
+        <svg ref={canvasRef} className="public-map-canvas" viewBox={`0 0 ${size.width} ${size.height}`} role="group" aria-label={canvasLabel} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
             <defs><filter id="share-star-glow"><feGaussianBlur stdDeviation="4" /></filter><radialGradient id="share-nebula"><stop stopColor="#a399ed" stopOpacity=".18" /><stop offset="1" stopColor="#a399ed" stopOpacity="0" /></radialGradient></defs>
             <ellipse cx={size.width * .5} cy={size.height * .5} rx={size.width * .58} ry={size.height * .52} fill="url(#share-nebula)" />
             {Array.from({ length: 40 }, (_, i) => <circle key={`dust-${i}`} cx={(i * 173) % size.width} cy={(i * 97) % size.height} r={i % 3 === 0 ? 1.2 : .6} fill="#a6bde5" opacity=".25" />)}
@@ -159,7 +165,7 @@ export default function SharedMapCanvas({ tracks, selected, focusRequest, view, 
                         <circle cx={point.x} cy={point.y} r={Math.max(22 / camera.zoom, radius)} fill="transparent" />
                     </g>;
                 })}
-                {view === 'constellation' && camera.zoom < 1.8 && (scope !== 'personal' || (size.width > 360 && size.height > 330)) && groups.map(group => <text key={group.label} x={group.x} y={group.y - 35 / camera.zoom} textAnchor="middle" fontSize={12 / camera.zoom} fill={group.color} stroke="#0a101c" strokeWidth={4 / camera.zoom} paintOrder="stroke" pointerEvents="none" aria-hidden="true">{translate(group.label)}</text>)}
+                {view === 'constellation' && camera.zoom < 1.8 && (!libraryScope || (size.width > 360 && size.height > 330)) && groups.map(group => <text key={group.label} x={group.x} y={group.y - 35 / camera.zoom} textAnchor="middle" fontSize={12 / camera.zoom} fill={group.color} stroke="#0a101c" strokeWidth={4 / camera.zoom} paintOrder="stroke" pointerEvents="none" aria-hidden="true">{translate(group.label)}</text>)}
             </g>
         </svg>
         <div className="public-map-stage-bottom"><span className="public-map-density-hint">{visible.length < tracks.length ? <><strong>{translate(view === 'bubbles' ? '앨범 {0}개 표시' : '별 {0}개 표시', [visible.length])}</strong><span>{translate("확대해 더 둘러보세요")}</span></> : translate("곡을 눌러 만나보세요")}</span><div className="public-map-zoom"><button type="button" aria-label={translate("축소")} disabled={camera.zoom <= .65} onClick={() => zoom(1 / 1.3)}>−</button><button type="button" onClick={() => commitCamera(initialCamera)} aria-label={translate("지도 전체 보기")}>{translate("전체")}</button><button type="button" aria-label={translate("확대")} disabled={camera.zoom >= 4} onClick={() => zoom(1.3)}>+</button></div></div>

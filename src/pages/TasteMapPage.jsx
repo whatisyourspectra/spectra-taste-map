@@ -9,6 +9,9 @@ import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMe
 import { Link, useNavigate } from 'react-router-dom';
 import AccountButton from '../auth/AccountButton';
 import { DEMO_UNIVERSES } from '../taste/demoUniverses';
+import { DJ_DEMO_UNIVERSE_ID } from '../taste/djDemoUniverse.js';
+import { getDemoMapCopy } from '../taste/demoPresentation.js';
+import { getDjPlaybackQueue, getNextPlaybackTrack, isDjDemoTrack, playbackComponentKey } from '../audio/localDemoAudio.js';
 import { buildConstellationTopology, buildSeedConstellation, buildVoyageSequence, getVoyageNeighbor } from '../taste/constellationTopology';
 import { createVoyageGraph, extendVoyage, undoVoyageExpansion, restoreVoyage } from '../taste/voyageExpansion';
 import { getGenreIdentity, normalizeGenre } from '../taste/genreIdentity';
@@ -1545,6 +1548,7 @@ export default function TasteMapPage() {
     const isDemoUniverse = useMemo(() => {
         return Array.isArray(importedTracks) && importedTracks.length > 0 && String(importedTracks[0]?.id || '').startsWith('demo-');
     }, [importedTracks]);
+    const isDjDemoField = importedStats?.demoUniverse === DJ_DEMO_UNIVERSE_ID;
     const user = null; // no account model — taste comes from the imported list
     const login = reset; // "re-import" replaces the old "re-login"
     const canvasRef = useRef(null);
@@ -1643,7 +1647,11 @@ export default function TasteMapPage() {
     const [nowPlayingTrackId, setNowPlayingTrackId] = useState(null);
     const [bubblePlaybackTrack, setBubblePlaybackTrack] = useState(null);
     const [bubblePlaybackQueue, setBubblePlaybackQueue] = useState([]);
+    const bubbleAudioRef = useRef(null);
+    const failedBubbleTracksRef = useRef(new Set());
+    const autoStartedDjMapRef = useRef(null);
     const bubblePlaybackIndex = bubblePlaybackQueue.findIndex(track => track.id === bubblePlaybackTrack?.id);
+    const isDjBubblePlayback = isDjDemoTrack(bubblePlaybackTrack);
     const [scrollHint, setScrollHint] = useState(false);
     const [clusterLoading, setClusterLoading] = useState(false);
     const [bubbleNodesResult, setBubbleNodesResult] = useState([]);
@@ -1718,6 +1726,7 @@ export default function TasteMapPage() {
         return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     });
     const { lang, setLang } = useLocale();
+    const demoMapCopy = getDemoMapCopy(lang, isDjDemoField);
     const [mapTheme, setMapTheme] = useState(() => {
         if (typeof window === 'undefined') return 'dark';
         const saved = window.localStorage.getItem(TM_THEME_STORAGE_KEY);
@@ -4062,12 +4071,15 @@ export default function TasteMapPage() {
     useEffect(() => {
         if (!isDemoUniverse || !importedStats?.demoUniverse || demoEntryAppliedRef.current === mapId) return;
         const group = DEMO_UNIVERSES.findIndex(universe => universe.id === importedStats.demoUniverse);
-        const seedId = `demo-${DEMO_UNIVERSES[group]?.id}-0`;
+        const seedId = isDjDemoField
+            ? importedTracks.find(isDjDemoTrack)?.id
+            : group >= 0 ? `demo-${DEMO_UNIVERSES[group].id}-0` : null;
+        if (!seedId) return;
         const cluster = clusterStats.find(item => item.members.some(track => track.id === seedId));
         if (!cluster) return;
         demoEntryAppliedRef.current = mapId;
         pendingBubbleFocusRef.current = { mode: 'entry', clusterId: cluster.j };
-    }, [isDemoUniverse, importedStats?.demoUniverse, mapId, clusterStats]);
+    }, [isDemoUniverse, isDjDemoField, importedTracks, importedStats?.demoUniverse, mapId, clusterStats]);
 
     const handleClusterSelect = useCallback((clusterId) => {
         const nextCluster = selectedCluster === clusterId ? null : clusterId;
@@ -4291,7 +4303,7 @@ export default function TasteMapPage() {
     // ── Helpers ─────────────────────────────────────────────────────────────
 
 
-    // YouTube plays in the map; Spotify remains an external service.
+    // The DJ field plays the curated recording; other songs keep their provider.
     const openTrackExternal = useCallback((trackOrId, service = 'spotify') => {
         const trackId = typeof trackOrId === 'object' ? trackOrId?.id : trackOrId;
         if (!trackId) return;
@@ -4299,7 +4311,9 @@ export default function TasteMapPage() {
             || tracks.find((x) => x.id === trackId)
             || exploreRecs.find((r) => r.track?.id === trackId)?.track;
         if (service === 'youtube' && t) {
-            setBubblePlaybackQueue(exploreRecs.some(item => item.track.id === trackId) ? exploreRecs.map(item => item.track) : [t]);
+            failedBubbleTracksRef.current.clear();
+            setBubblePlaybackQueue(isDjDemoTrack(t) ? getDjPlaybackQueue(tracks, t)
+                : exploreRecs.some(item => item.track.id === trackId) ? exploreRecs.map(item => item.track) : [t]);
             setBubblePlaybackTrack(t);
             setNowPlayingTrackId(trackId);
             setSelectedTrackCard(null);
@@ -4315,21 +4329,42 @@ export default function TasteMapPage() {
     }, [tracks, exploreRecs]);
 
     const moveBubblePlayback = useCallback(direction => {
-        const index = bubblePlaybackQueue.findIndex(track => track.id === bubblePlaybackTrack?.id);
-        const next = bubblePlaybackQueue[index + direction];
-        if (!next) return;
+        const next = getNextPlaybackTrack(bubblePlaybackQueue, bubblePlaybackTrack?.id, direction, {
+            loop: isDjDemoTrack(bubblePlaybackTrack), failedIds: failedBubbleTracksRef.current,
+        });
+        if (!next) { setNowPlayingTrackId(null); return; }
+        if (next.id === bubblePlaybackTrack?.id) {
+            bubbleAudioRef.current?.seekTo(0);
+            bubbleAudioRef.current?.play();
+            return;
+        }
         setBubblePlaybackTrack(next);
         setNowPlayingTrackId(next.id);
     }, [bubblePlaybackQueue, bubblePlaybackTrack]);
 
+    useEffect(() => {
+        if (!isDjDemoField || !mapId || autoStartedDjMapRef.current === mapId) return;
+        const first = tracks.find(isDjDemoTrack);
+        if (!first) return;
+        const timer = window.setTimeout(() => {
+            autoStartedDjMapRef.current = mapId;
+            failedBubbleTracksRef.current.clear();
+            setBubblePlaybackQueue(getDjPlaybackQueue(tracks, first));
+            setBubblePlaybackTrack(first);
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [isDjDemoField, mapId, tracks]);
+
     const openTrackCard = useCallback((track, source = 'library') => {
         if (!track?.id) return;
         setSelectedTrackCard({ track, source });
-        setBubblePlaybackTrack(null);
-        setNowPlayingTrackId(null);
+        if (!isDjDemoField) {
+            setBubblePlaybackTrack(null);
+            setNowPlayingTrackId(null);
+        }
         setBubbleContextMenu(null);
         setHoveredBubbleId(source === 'library' ? track.id : null);
-    }, []);
+    }, [isDjDemoField]);
 
     const completeMapAbsorption = useCallback(token => {
         setMapAbsorptions(previous => previous.filter(flight => flight.token !== token));
@@ -4537,22 +4572,24 @@ export default function TasteMapPage() {
     }, [voyageState.active, voyageState.trackId, trackLookupById, voyageTracks]);
 
     const handleVoyageNextStar = useCallback(() => {
-        const nextId = getVoyageNeighbor(voyageSequence, voyageState.trackId, 1);
+        const nextId = getVoyageNeighbor(voyageSequence, voyageState.trackId, 1)
+            || (isDjDemoField ? voyageSequence[0] : null);
         const nextTrack = trackLookupById.get(nextId) || voyageTracks.find((track) => track.id === nextId);
         if (nextTrack) {
             setVoyageState((prev) => ({ ...prev, trackId: nextId, isPlaying: true }));
             setNowPlayingTrackId(nextId);
         }
-    }, [voyageSequence, voyageState.trackId, trackLookupById, voyageTracks]);
+    }, [voyageSequence, voyageState.trackId, trackLookupById, voyageTracks, isDjDemoField]);
 
     const handleVoyagePrevStar = useCallback(() => {
-        const prevId = getVoyageNeighbor(voyageSequence, voyageState.trackId, -1);
+        const prevId = getVoyageNeighbor(voyageSequence, voyageState.trackId, -1)
+            || (isDjDemoField ? voyageSequence.at(-1) : null);
         const prevTrack = trackLookupById.get(prevId) || voyageTracks.find((track) => track.id === prevId);
         if (prevTrack) {
             setVoyageState((prev) => ({ ...prev, trackId: prevId, isPlaying: true }));
             setNowPlayingTrackId(prevId);
         }
-    }, [voyageSequence, voyageState.trackId, trackLookupById, voyageTracks]);
+    }, [voyageSequence, voyageState.trackId, trackLookupById, voyageTracks, isDjDemoField]);
 
     const handleVoyageFinished = useCallback(() => {
         setVoyageState((prev) => ({ ...prev, isPlaying: false }));
@@ -5270,11 +5307,12 @@ export default function TasteMapPage() {
                     </div>
                     <div id="tm-map-introduction" className="tm-header-details" hidden={mapHeaderCollapsed}>
                         <h1 className="tm-title">
-                            <span className="tm-title-brand">{explorerNickname}</span>
-                            {' Taste Field'}
+                            {isDemoUniverse
+                                ? <span className="tm-title-brand">{demoMapCopy.title}</span>
+                                : <><span className="tm-title-brand">{explorerNickname}</span>{' Taste Field'}</>}
                         </h1>
                         <p className="tm-subtitle">
-                            {copy.mappedSubtitle}
+                            {isDemoUniverse ? demoMapCopy.description : copy.mappedSubtitle}
                         </p>
                         <div className="tm-header-live" aria-label="map status">
                             {Number(importedStats?.metadataPendingCount) > 0 && <span>{importedStats.metadataPendingCount}{translate("곡 분석 대기 · 원본 곡 정보 유지")}</span>}
@@ -6560,11 +6598,12 @@ export default function TasteMapPage() {
                 </>
             )}
 
-            {!voyageState.active && !selectedTrackDetails && (
+            {!voyageState.active && (!selectedTrackDetails || isDjBubblePlayback) && (
                 <div className={metroStudioOpen ? 'tm-playback-dock-expanded' : `tm-playback-dock${bubblePlaybackTrack ? ' has-video' : ''}`}>
                     {bubblePlaybackTrack && !metroStudioOpen ? (
                         <MetroYouTubePlayer
-                            key={bubblePlaybackTrack.id}
+                            ref={bubbleAudioRef}
+                            key={playbackComponentKey(bubblePlaybackTrack)}
                             track={bubblePlaybackTrack}
                             trainName={lang === 'en' ? 'Now playing' : '현재 재생 중'}
                             color="#a9b8ff"
@@ -6573,9 +6612,19 @@ export default function TasteMapPage() {
                             embedded
                             queuePosition={Math.max(0, bubblePlaybackIndex) + 1}
                             queueLength={bubblePlaybackQueue.length || 1}
-                            onNext={bubblePlaybackIndex < bubblePlaybackQueue.length - 1 ? () => moveBubblePlayback(1) : undefined}
-                            onPrevious={bubblePlaybackIndex > 0 ? () => moveBubblePlayback(-1) : undefined}
-                            onEnded={() => { if (bubblePlaybackIndex < bubblePlaybackQueue.length - 1) moveBubblePlayback(1); else setNowPlayingTrackId(null); }}
+                            onNext={isDjBubblePlayback || bubblePlaybackIndex < bubblePlaybackQueue.length - 1 ? () => moveBubblePlayback(1) : undefined}
+                            onPrevious={isDjBubblePlayback || bubblePlaybackIndex > 0 ? () => moveBubblePlayback(-1) : undefined}
+                            onEnded={() => { if (isDjBubblePlayback || bubblePlaybackIndex < bubblePlaybackQueue.length - 1) moveBubblePlayback(1); else setNowPlayingTrackId(null); }}
+                            onPlaybackState={state => {
+                                if (state === 'playing') {
+                                    failedBubbleTracksRef.current.delete(bubblePlaybackTrack.id);
+                                    setNowPlayingTrackId(bubblePlaybackTrack.id);
+                                } else if (['paused', 'ended', 'error'].includes(state)) setNowPlayingTrackId(null);
+                            }}
+                            onUnavailable={isDjBubblePlayback ? () => {
+                                failedBubbleTracksRef.current.add(bubblePlaybackTrack.id);
+                                moveBubblePlayback(1);
+                            } : undefined}
                             onClose={() => {
                                 setBubblePlaybackTrack(null);
                                 setBubblePlaybackQueue([]);
@@ -6631,6 +6680,7 @@ export default function TasteMapPage() {
                     currentTrack={currentVoyageTrack}
                     sequence={voyageSequence}
                     isPlaying={voyageState.isPlaying}
+                    loopPlayback={isDjDemoField}
                     onTogglePlay={handleVoyageTogglePlay}
                     onNextStar={handleVoyageNextStar}
                     onPrevStar={handleVoyagePrevStar}

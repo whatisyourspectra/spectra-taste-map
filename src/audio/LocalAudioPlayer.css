@@ -1,0 +1,110 @@
+.tm2-local-player > header {
+    cursor: default;
+}
+
+.tm2-local-player .local-audio-stage {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.tm2-local-player .local-audio-artwork {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 130%, #3e3c65 0, #202339 45%, #101621 85%);
+}
+
+.tm2-local-player .local-audio-cover {
+    position: relative;
+    z-index: 1;
+    width: 44%;
+    max-width: 150px;
+    max-height: 78%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border: 1px solid #ffffff25;
+    border-radius: 10px;
+    box-shadow: 0 14px 34px #0008;
+}
+
+.tm2-local-player .local-audio-cover-fallback {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #8c72c7, #617fa8);
+    font-size: 55px;
+    color: #fff9f2;
+}
+
+.tm2-local-player .local-audio-orbit {
+    position: absolute;
+    width: 84%;
+    height: 45%;
+    border: 1px solid #c6b9f64a;
+    border-radius: 50%;
+    transform: rotate(-23deg);
+}
+
+.tm2-local-player .local-audio-wave {
+    position: absolute;
+    z-index: 1;
+    right: 7%;
+    bottom: 13%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 32px;
+    height: 26px;
+}
+
+.tm2-local-player .local-audio-wave i {
+    display: block;
+    width: 3px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--tm2-youtube-accent, #cec2ff);
+}
+
+.tm2-local-player .local-audio-wave.is-playing i {
+    animation: spectra-local-wave .85s ease-in-out infinite alternate;
+}
+
+.tm2-local-player .local-audio-wave i:nth-child(2) { animation-delay: -.3s; }
+.tm2-local-player .local-audio-wave i:nth-child(3) { animation-delay: -.5s; }
+.tm2-local-player .local-audio-wave i:nth-child(4) { animation-delay: -.15s; }
+.tm2-local-player .local-audio-wave i:nth-child(5) { animation-delay: -.4s; }
+
+.tm2-local-player .local-audio-element {
+    display: none;
+}
+
+.tm2-local-player.has-native-controls .local-audio-element {
+    display: block;
+    position: absolute;
+    z-index: 2;
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    width: calc(100% - 24px);
+    height: 40px;
+}
+
+.tm2-local-player.has-native-controls .local-audio-cover {
+    max-height: calc(100% - 70px);
+    margin-bottom: 48px;
+}
+
+.tm2-local-player.has-native-controls .local-audio-wave {
+    bottom: 37%;
+}
+
+@keyframes spectra-local-wave {
+    to { height: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tm2-local-player .local-audio-wave.is-playing i { animation: none; }
+}

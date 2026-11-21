@@ -31,6 +31,7 @@ const MIN_RECOVERY_CHUNK_SIZE = 10;
 import { MAX_IMPORT_TRACKS, limitImportTracks } from '../utils/sampleTracks.js';
 import { enrichTracksWithArtwork } from '../taste/demoArtwork.js';
 import { DEMO_CATALOG_VERSION } from '../taste/demoUniverses.js';
+import { DJ_DEMO_UNIVERSE_ID, DJ_DEMO_REVISION, DJ_DEMO_UNIVERSE } from '../taste/djDemoUniverse.js';
 import { snapshotVoyage } from '../taste/voyageExpansion.js';
 export { MAX_IMPORT_TRACKS, limitImportTracks };
 
@@ -170,6 +171,8 @@ export function TasteDataProvider({ children, ownerId = null }) {
 
     const importTracks = useCallback(async (parsedList, options = {}) => {
         const rawList = Array.isArray(parsedList) ? parsedList : [];
+        if (!DJ_DEMO_UNIVERSE.tracks.length && (options.demoUniverse === DJ_DEMO_UNIVERSE_ID
+            || rawList.some(track => String(track?.id || '').startsWith('demo-dj-')))) return { ok: false };
         if (rawList.length === 0) {
             setError('불러온 곡이 없습니다. 목록을 확인해 주세요.');
             setStatus('error');
@@ -191,6 +194,7 @@ export function TasteDataProvider({ children, ownerId = null }) {
             const nextStats = {
                 isDemo: demo,
                 ...(demo ? { demoCatalogVersion: DEMO_CATALOG_VERSION } : {}),
+                ...(demo && options.demoUniverse === DJ_DEMO_UNIVERSE_ID ? { djCatalogRevision: DJ_DEMO_REVISION } : {}),
                 demoUniverse: options.demoUniverse || null,
                 fetchedCount: list.length,
                 totalAvailable: list.length,

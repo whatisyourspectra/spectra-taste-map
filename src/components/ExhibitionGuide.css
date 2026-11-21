@@ -64,3 +64,20 @@ body:has(.exhibition-guide-dialog[open]) { overflow: hidden; }
     .exhibition-guide-import { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .exhibition-guide-entry { backdrop-filter: none; } }
+
+/* The recommended map keeps its music controls available beside this action. */
+@media (max-width: 900px) {
+    body:has(.mtm-dj-dock) .exhibition-guide-entry {
+        bottom: max(184px, calc(env(safe-area-inset-bottom) + 176px));
+    }
+}
+@media (min-width: 901px) {
+    body:has(.demo-map-invite) .tm-playback-dock:has(.tm2-local-player) {
+        left: 20px;
+        right: auto;
+        top: calc(var(--tm-header-bottom, 64px) + 12px);
+    }
+    body:has(.demo-map-invite) .tm-playback-dock .tm2-local-player .local-audio-stage {
+        display: none;
+    }
+}

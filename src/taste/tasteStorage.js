@@ -1,5 +1,6 @@
 import { deduplicateTracks } from '../utils/trackIdentity.js';
 import { refreshDemoCatalog } from './demoUniverses.js';
+import { refreshDjDemoCatalog } from './djDemoUniverse.js';
 
 export const GUEST_TASTE_STORAGE_KEY = 'spectra:taste:v5';
 export function tasteStorageKey(ownerId) {
@@ -27,6 +28,8 @@ function parseTaste(raw) {
 
 // Repair legacy maps on read without changing their revision or import history.
 function normalizeTaste(data) {
+    data = refreshDjDemoCatalog(data);
+    if (!data) return null;
     data = refreshDemoCatalog(data);
     const tracks = deduplicateTracks(data.tracks);
     if (tracks.length === data.tracks.length) return data;
@@ -90,6 +93,7 @@ export function loadLocalTaste(storage, ownerId = null) {
 export function persistLocalTaste(storage, ownerId, data) {
     if (!data) return;
     if (Array.isArray(data.tracks)) data = normalizeTaste(data);
+    if (!data) return;
     // Previews never replace a personal map or become a permanent account cache.
     if (isDemoTaste(data)) {
         try { storage.setItem(demoTasteStorageKey(ownerId), JSON.stringify(data)); } catch { /* unavailable storage */ }
@@ -189,6 +193,7 @@ export async function fetchCloudTaste(supabase, ownerId) {
 export async function saveCloudTaste(supabase, ownerId, tasteData) {
     if (!supabase || !ownerId || !Array.isArray(tasteData?.tracks) || !tasteData.tracks.length || isDemoTaste(tasteData)) return null;
     tasteData = normalizeTaste(tasteData);
+    if (!tasteData) return null;
     const payload = {
         user_id: ownerId,
         map_id: tasteData.mapId || 'default-map',
